@@ -9,3 +9,6 @@ test('limita quantidade ao estoque e ao máximo por pedido',()=>{assert.equal(va
 
 import {photos,photoFor} from '../app/static/photos.mjs';
 test('catálogo de fotografias reais tem 8 fontes e licenças',()=>{assert.equal(Object.keys(photos).length,8);for(const p of Object.values(photos)){assert.match(p.image,/^https:\/\/upload\.wikimedia\.org\//);assert.match(p.source,/^https:\/\/commons\.wikimedia\.org\/wiki\/File:/);assert.ok(p.author);assert.match(p.licenseUrl,/^https:\/\/creativecommons\.org\//)}assert.ok(photoFor('Bolo de Chocolate Intenso'));assert.equal(photoFor('produto novo'),null);assert.equal(photoFor('__proto__'),null)});
+
+import { ATTENDANCE_FEATURE, attendanceSummary } from '../app/static/logic.mjs';
+test('calcula satisfação somente com votos de atendimento',()=>{assert.deepEqual(attendanceSummary([]),{positive:0,negative:0,total:0,percent:null});assert.deepEqual(attendanceSummary([{feature:ATTENDANCE_FEATURE,worked:true},{feature:ATTENDANCE_FEATURE,worked:true},{feature:ATTENDANCE_FEATURE,worked:false},{feature:'Carrinho',worked:false}]),{positive:2,negative:1,total:3,percent:67});});

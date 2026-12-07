@@ -1,4 +1,4 @@
-import { money, cartCount, cartSubtotal, deliveryPrice, safeText as h, validateQty } from '/static/logic.mjs';
+import { money, cartCount, cartSubtotal, deliveryPrice, safeText as h, validateQty, ATTENDANCE_FEATURE, attendanceSummary } from '/static/logic.mjs';
 
 import { photoFor } from '/static/photos.mjs';
 
@@ -87,7 +87,7 @@ async function showOrders(){try{const orders=await api('/orders');modal('Meus pe
 async function showAdmin(view='overview'){if(!state.user?.is_admin)return toast('Acesso restrito',true);try{const [summary,products,orders,pg]=await Promise.all([api('/admin/summary'),api('/admin/products'),api('/admin/orders'),api('/pagbank/status')]);const nav=`<div class="admin-nav"><button data-admin="overview" class="${view==='overview'?'active':''}">Visão geral</button><button data-admin="products" class="${view==='products'?'active':''}">Produtos</button><button data-admin="orders" class="${view==='orders'?'active':''}">Pedidos</button><button data-admin="feedback" class="${view==='feedback'?'active':''}">Avaliações</button></div>`;let content='';if(view==='overview')content=`<div class="stats-grid"><div class="stat"><strong>${summary.products}</strong><span>produtos</span></div><div class="stat"><strong>${summary.orders}</strong><span>pedidos</span></div><div class="stat"><strong>${summary.pending}</strong><span>em andamento</span></div><div class="stat"><strong>${money(summary.revenue_cents)}</strong><span>total de pedidos não cancelados (não é receita recebida)</span></div></div><p class="note">Gerencie os produtos, o estoque e o andamento dos pedidos nas abas acima.</p>`;
 if(view==='products')content=`<button id="createProductBtn" class="form-button">+ Novo cupcake</button>${products.map(p=>`<div class="admin-item"><div><strong>${h(p.name)}</strong><p>${money(p.price_cents)} · Estoque: ${p.stock} · ${p.active?'Ativo':'Inativo'}</p></div><button class="small-button" data-edit-product="${p.id}">Editar</button></div>`).join('')}`;
 if(view==='orders')content=orders.length?orders.map(o=>`<div class="order-card"><div class="order-top"><strong>Pedido #${o.id} · ${h(o.user_name)}</strong><span class="pill">${h(o.status)}</span></div><p>${h(o.items.map(i=>i.product_name+' × '+i.quantity).join(', '))}<br/>${h(o.address_snapshot)}</p><div class="spaced"><strong>${money(o.total_cents)}</strong>${['recebido','preparando','enviado'].includes(o.status)?`<button class="small-button" data-advance="${o.id}" data-status="${{recebido:'preparando',preparando:'enviado',enviado:'entregue'}[o.status]}">Avançar status ↗</button>`:''}${pg.enabled&&o.payment_status==='pendente'?`<button class="small-button" data-pagbank="${o.id}">Testar PagBank Sandbox</button>`:''}</div></div>`).join(''):'<p class="note">Nenhum pedido ainda.</p>';
-if(view==='feedback'){const fb=await api('/admin/feedback');content=fb.length?fb.map(f=>`<div class="order-card"><strong>${h(f.name)} · ${h(f.feature)}</strong><p>${f.worked?'✓ Funcionou':'✕ Encontrou erro'} · ${h(f.description)}</p></div>`).join(''):'<p class="note">Nenhuma avaliação cadastrada.</p>'}
+if(view==='feedback'){const fb=await api('/admin/feedback');const votes=attendanceSummary(fb);content=`<h3>Avaliação de atendimento</h3><div class="stats-grid"><div class="stat"><strong>${votes.total}</strong><span>votos recebidos</span></div><div class="stat"><strong>${votes.positive}</strong><span>bom atendimento</span></div><div class="stat"><strong>${votes.negative}</strong><span>precisa melhorar</span></div><div class="stat"><strong>${votes.percent===null?'—':votes.percent+'%'}</strong><span>satisfação</span></div></div><p class="note">Votação anônima e demonstrativa; não comprova identidade ou atendimento presencial.</p><h3>Todas as avaliações</h3>`+(fb.length?fb.map(f=>`<div class="order-card"><strong>${h(f.name)} · ${h(f.feature)}</strong><p>${f.worked?'✓ Funcionou':'✕ Encontrou erro'} · ${h(f.description)}</p></div>`).join(''):'<p class="note">Nenhuma avaliação cadastrada.</p>')}
 modal('Painel administrativo',nav+content);
 $('#modalContent').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.admin){showAdmin(b.dataset.admin);return}if(b.id==='createProductBtn'){productForm(null);return}if(b.dataset.editProduct){productForm(products.find(p=>p.id===Number(b.dataset.editProduct)));return}if(b.dataset.advance){try{await patch(`/admin/orders/${b.dataset.advance}/status`,{status:b.dataset.status});toast('Status atualizado!');showAdmin('orders')}catch(err){fail(err)}}if(b.dataset.pagbank){try{const d=await post('/pagbank/sandbox/checkout',{order_id:Number(b.dataset.pagbank)});modal('Checkout Sandbox PagBank',`<p class="note">Este checkout é exclusivo de testes. Nenhuma cobrança real pode ser realizada.</p><a class="form-button" href="${h(d.url)}" rel="noopener noreferrer" target="_blank">Abrir o PagBank Sandbox ↗</a>`)}catch(err){fail(err)}}}
 }catch(err){fail(err)}}
@@ -102,6 +102,30 @@ $('#accountBtn').onclick=()=>state.user?showAccount():showAuth();
 $('#footerOrdersBtn').onclick=()=>requireAuth(showOrders);
 $('#footerAccountBtn').onclick=()=>state.user?showAccount():showAuth();
 $('#feedbackBtn').onclick=showFeedback;
+const voteKey='doce_oficio_atendimento_v1';
+const voteBox=$('#attendanceVote');
+if(voteBox){
+  const voteButtons=Array.from(voteBox.querySelectorAll('button[data-vote]'));
+  const status=$('#attendanceStatus');
+  const setDisabled=disabled=>voteButtons.forEach(b=>{b.disabled=disabled});
+  let hasVoted=false;
+  try{hasVoted=localStorage.getItem(voteKey)==='1'}catch{}
+  if(hasVoted){setDisabled(true);status.textContent='Sua avaliação já foi registrada neste navegador. Obrigado!';}
+  voteBox.addEventListener('click',async event=>{
+    const btn=event.target.closest('button[data-vote]');
+    if(!btn||btn.disabled||hasVoted)return;
+    const good=btn.dataset.vote==='good';
+    setDisabled(true);status.textContent='Registrando sua avaliação…';
+    try{
+      await post('/feedback',{tester_name:'Visitante anônimo',feature:ATTENDANCE_FEATURE,worked:good,description:good?'Bom atendimento':'Atendimento precisa melhorar'});
+      hasVoted=true;
+      try{localStorage.setItem(voteKey,'1')}catch{}
+      status.textContent='Obrigado! Sua avaliação foi registrada.';
+      toast('Obrigado pela sua avaliação!');
+    }catch(err){status.textContent='Não foi possível registrar o voto. Tente novamente.';setDisabled(false);fail(err);}
+  });
+}
+
 $('#categories').addEventListener('click',e=>{const b=e.target.closest('button[data-category]');if(!b)return;state.category=b.dataset.category;$('#categories').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));renderProducts()});
 $('#searchInput').addEventListener('input',e=>{state.query=e.target.value.trim().toLowerCase();renderProducts()});
 $('#productGrid').addEventListener('click',e=>{const b=e.target.closest('button[data-add]');if(b)addCart(Number(b.dataset.add))});
