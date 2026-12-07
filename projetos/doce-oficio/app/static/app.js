@@ -1,5 +1,7 @@
 import { money, cartCount, cartSubtotal, deliveryPrice, safeText as h, validateQty } from '/static/logic.mjs';
 
+import { photoFor } from '/static/photos.mjs';
+
 const $ = sel => document.querySelector(sel);
 const state = {products:[], cart:JSON.parse(localStorage.getItem('cupcake_cart')||'{}'), token:sessionStorage.getItem('cupcake_auth')||'', user:null, category:'', query:'', addresses:[]};
 let activeModal = null;
@@ -30,7 +32,26 @@ const field=(label,name,type='text',value='',extra='required')=>`<div class="fie
 const getFields=form=>Object.fromEntries(new FormData(form).entries());
 const onForm=fn=>$('#modalContent form').addEventListener('submit',async e=>{e.preventDefault();let btn=e.target.querySelector('button[type=submit]');btn.disabled=true;try{await fn(getFields(e.target))}catch(err){fail(err)}finally{btn.disabled=false}});
 function setHeader(){const a=$('#accountLabel');a.textContent=state.user?state.user.name.split(' ')[0]:'Entrar'}
-function imgMarkup(p,index){const tone=((p.id-1)%8+8)%8;return `<div class="product-art tone-${tone}"><span class="product-pill">${p.featured?'✦ Mais amado':'Feito à mão'}</span><span class="product-emoji">${h(p.emoji)}</span></div>`}
+function photoMarkup(p, cls='product-photo'){
+  const photo=photoFor(p.name);
+  if(!photo)return `<span class="photo-placeholder" aria-hidden="true">${h(p.emoji)}</span>`;
+  return `<img class="${cls}" src="${h(photo.image)}" data-photo-original="${h(photo.original)}" alt="Foto ilustrativa de ${h(p.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="photo-placeholder" aria-hidden="true" hidden>${h(p.emoji)}</span>`;
+}
+function imgMarkup(p,index){
+  const tone=((p.id-1)%8+8)%8;
+  const photo=photoFor(p.name);
+  const credit=photo?`<a class="photo-credit" href="${h(photo.source)}" target="_blank" rel="noopener noreferrer">Foto: ${h(photo.author)}</a> · <a href="${h(photo.licenseUrl)}" target="_blank" rel="noopener noreferrer">${h(photo.license)}</a>`:'';
+  return `<div class="product-art tone-${tone}${photo?' has-photo':''}">${photoMarkup(p)}<span class="product-pill">${p.featured?'✦ Mais amado':'Feito à mão'}</span></div>${credit?`<div class="photo-attribution">${credit}</div>`:''}`;
+}
+document.addEventListener('error',event=>{
+  const img=event.target;
+  if(!(img instanceof HTMLImageElement)||!img.hasAttribute('data-photo-original'))return;
+  const original=img.getAttribute('data-photo-original');
+  if(img.src!==original){img.src=original;return;}
+  img.hidden=true;
+  const fallback=img.nextElementSibling;
+  if(fallback?.classList.contains('photo-placeholder'))fallback.hidden=false;
+},true);
 function renderProducts(){const grid=$('#productGrid');let arr=state.products.filter(p=>(!state.category||p.category===state.category)&&(!state.query||`${p.name} ${p.description}`.toLowerCase().includes(state.query)));if(!arr.length){grid.innerHTML='<div class="empty-state">Nenhum sabor encontrado. Experimente outra busca! ✿</div>';return}
 grid.innerHTML=arr.map((p,i)=>`<article class="product-card">${imgMarkup(p,i)}<div class="product-detail"><div class="product-category">${h(p.category)} · ${p.stock>0?'disponível':'esgotado'}</div><h3>${h(p.name)}</h3><p>${h(p.description)}</p><div class="product-bottom"><div class="price">${money(p.price_cents)} <small>/ un.</small></div><button class="add-button" data-add="${p.id}" type="button" title="Adicionar ${h(p.name)} ao carrinho" aria-label="Adicionar ${h(p.name)} ao carrinho" ${p.stock<=0?'disabled':''}>+</button></div></div></article>`).join('');
 }
@@ -46,7 +67,7 @@ function addCart(pid){const p=state.products.find(x=>x.id===pid);if(!p||!p.activ
 function setQty(pid,delta){const p=state.products.find(x=>x.id===pid);const n=(state.cart[pid]||0)+delta;if(n<=0)delete state.cart[pid];else if(p&&validateQty(n,p.stock))state.cart[pid]=n;else return toast('Quantidade acima do estoque disponível.',true);saveCart();showCart()}
 function cartLines(){return Object.entries(state.cart).map(([id,quantity])=>({product:state.products.find(x=>x.id===Number(id)),quantity})).filter(x=>x.product&&x.quantity>0)}
 function showCart(){const lines=cartLines();if(!lines.length){modal('Seu carrinho','<div class="empty-cart"><span>🧁</span><h3>Seu carrinho está vazio</h3><p>O próximo sabor favorito está te esperando!</p><button class="form-button" id="continueShopping">Conhecer sabores</button></div>');$('#continueShopping').onclick=()=>{closeModal();location.hash='#sabores'};return}
-const subtotal=cartSubtotal(state.cart,state.products);const delivery=deliveryPrice(subtotal);modal('Seu carrinho',`<p class="note">Revise as delícias escolhidas antes de continuar.</p>${lines.map(({product:p,quantity})=>`<div class="cart-line"><div class="cart-thumb">🧁</div><div class="cart-body"><strong>${h(p.name)}</strong><small>${money(p.price_cents)} · ${h(p.category)}</small></div><div class="qty-tools"><button type="button" data-qty="${p.id}" data-delta="-1" aria-label="Remover uma unidade">−</button><strong>${quantity}</strong><button type="button" data-qty="${p.id}" data-delta="1" aria-label="Adicionar uma unidade">+</button></div></div>`).join('')}<div class="sum-line"><span>Subtotal</span><strong>${money(subtotal)}</strong></div><div class="sum-line"><span>Entrega</span><strong>${delivery?'A partir de '+money(delivery):'Grátis ♡'}</strong></div><div class="sum-line total"><span>Total estimado</span><strong>${money(subtotal+delivery)}</strong></div><button class="form-button" id="checkoutBtn">Finalizar pedido ↗</button><p class="note center">Pagamento de demonstração. Nenhuma cobrança real.</p>`);$('#checkoutBtn').onclick=()=>beginCheckout()}
+const subtotal=cartSubtotal(state.cart,state.products);const delivery=deliveryPrice(subtotal);modal('Seu carrinho',`<p class="note">Revise as delícias escolhidas antes de continuar.</p>${lines.map(({product:p,quantity})=>`<div class="cart-line"><div class="cart-thumb">${photoMarkup(p,'cart-photo')}</div><div class="cart-body"><strong>${h(p.name)}</strong><small>${money(p.price_cents)} · ${h(p.category)}</small></div><div class="qty-tools"><button type="button" data-qty="${p.id}" data-delta="-1" aria-label="Remover uma unidade">−</button><strong>${quantity}</strong><button type="button" data-qty="${p.id}" data-delta="1" aria-label="Adicionar uma unidade">+</button></div></div>`).join('')}<div class="sum-line"><span>Subtotal</span><strong>${money(subtotal)}</strong></div><div class="sum-line"><span>Entrega</span><strong>${delivery?'A partir de '+money(delivery):'Grátis ♡'}</strong></div><div class="sum-line total"><span>Total estimado</span><strong>${money(subtotal+delivery)}</strong></div><button class="form-button" id="checkoutBtn">Finalizar pedido ↗</button><p class="note center">Pagamento de demonstração. Nenhuma cobrança real.</p>`);$('#checkoutBtn').onclick=()=>beginCheckout()}
 function showAuth(mode='login',after=null){const register=mode==='register';const recover=mode==='forgot';modal(recover?'Recuperar senha':register?'Criar minha conta':'Bem-vindo de volta',`<p class="note">${recover?'Informe seu e-mail para solicitar recuperação da senha.':register?'Crie sua conta e comece a encomendar.':'Entre para salvar endereços e acompanhar pedidos.'}</p><form id="authForm">${register?field('Seu nome','name'):''}${field('E-mail','email','email')}${recover?'':register?field('Senha (mín. 8 caracteres)','password','password','', 'required minlength="8"'):field('Senha','password','password')}<button type="submit" class="form-button">${recover?'Solicitar recuperação':register?'Criar conta':'Entrar na conta'}</button></form><div class="divider-text">${recover?'Lembrou sua senha?':register?'Já tem conta?':'Ainda não tem conta?'}</div><div class="center"><button id="switchAuth" class="subtle-link" type="button">${recover?'Voltar para login':register?'Entrar':'Criar uma conta'}</button>${!recover&&!register?'<div><button class="subtle-link" id="forgotBtn" type="button">Esqueci minha senha</button></div>':''}</div>`);
 $('#switchAuth').onclick=()=>showAuth(recover?'login':register?'login':'register',after);
 if($('#forgotBtn'))$('#forgotBtn').onclick=()=>showAuth('forgot',after);

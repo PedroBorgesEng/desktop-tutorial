@@ -6,3 +6,6 @@ test('contabiliza carrinho e subtotal',()=>{assert.equal(cartCount({'1':2,'2':3}
 test('frete grátis a partir de R$80',()=>{assert.equal(deliveryPrice(7999),990);assert.equal(deliveryPrice(8000),0)});
 test('protege interpolação HTML de dados do catálogo',()=>{assert.equal(safeText('<img src=x onerror="alert(1)">'),'&lt;img src=x onerror=&quot;alert(1)&quot;&gt;')});
 test('limita quantidade ao estoque e ao máximo por pedido',()=>{assert.equal(validateQty(2,3),true);assert.equal(validateQty(4,3),false);assert.equal(validateQty(-1,10),false);assert.equal(validateQty(31,999),false)});
+
+import {photos,photoFor} from '../app/static/photos.mjs';
+test('catálogo de fotografias reais tem 8 fontes e licenças',()=>{assert.equal(Object.keys(photos).length,8);for(const p of Object.values(photos)){assert.match(p.image,/^https:\/\/upload\.wikimedia\.org\//);assert.match(p.source,/^https:\/\/commons\.wikimedia\.org\/wiki\/File:/);assert.ok(p.author);assert.match(p.licenseUrl,/^https:\/\/creativecommons\.org\//)}assert.ok(photoFor('Bolo de Chocolate Intenso'));assert.equal(photoFor('produto novo'),null);assert.equal(photoFor('__proto__'),null)});
