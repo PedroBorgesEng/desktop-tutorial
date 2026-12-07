@@ -1,6 +1,8 @@
 """Controladores HTTP: mapeiam rotas e delegam regras aos serviços (MVC)."""
 from contextlib import asynccontextmanager
 import os
+import json
+import re
 from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, Header, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -13,6 +15,8 @@ from .security import hash_password, verify_password, new_token, token_digest, e
 from .schemas import RegisterIn, LoginIn, PasswordRequestIn, PasswordResetIn, AddressIn, ProductIn, ProductPatch, CheckoutIn, StatusIn, FeedbackIn
 from .services import make_order, cancel_order, DomainError
 from .seed import seed_data
+from .pagbank import sandbox_status, checkout_payload, checkout_pay_url, pagbank_request, verify_webhook_signature, confirmed_payment, PagBankError
+from pydantic import BaseModel, Field
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -165,6 +169,11 @@ def cancel_my_order(order_id:int,user:User=Depends(current_user),db:Session=Depe
     order=db.get(Order,order_id)
     if not order or order.user_id!=user.id:
         raise HTTPException(404,'Pedido não encontrado')
+    if db.scalar(select(PagBankAttempt.id).where(
+        PagBankAttempt.order_id==order.id,
+        PagBankAttempt.status.in_(['pendente','pago'])
+    )):
+        raise HTTPException(409,'Checkout PagBank em andamento: conciliação necessária antes de cancelar')
     return order_view(cancel_order(db,order))
 
 @app.get('/api/admin/summary')
@@ -207,7 +216,13 @@ def change_order_status(order_id:int,payload:StatusIn,_admin:User=Depends(admin_
     o=db.get(Order,order_id)
     if not o:raise HTTPException(404,'Pedido não encontrado')
     if o.status=='cancelado':raise HTTPException(409,'Pedido cancelado não pode mudar de status')
-    if payload.status=='cancelado':return order_view(cancel_order(db,o))
+    if payload.status=='cancelado':
+        if db.scalar(select(PagBankAttempt.id).where(
+            PagBankAttempt.order_id==o.id,
+            PagBankAttempt.status.in_(['pendente','pago'])
+        )):
+            raise HTTPException(409,'Conciliar checkout ou estorno no PagBank antes de cancelar')
+        return order_view(cancel_order(db,o))
     transitions={'recebido':{'preparando'},'preparando':{'enviado'},'enviado':{'entregue'},'entregue':set()}
     if payload.status not in transitions.get(o.status,set()):
         raise HTTPException(409,'Transição de status não permitida')
@@ -222,6 +237,122 @@ def feedback(payload:FeedbackIn,db:Session=Depends(get_db)):
 @app.get('/api/admin/feedback')
 def admin_feedback(_admin:User=Depends(admin_user),db:Session=Depends(get_db)):
     return [{'name':f.tester_name,'feature':f.feature,'worked':f.worked,'description':f.description,'date':f.created_at.isoformat()} for f in db.scalars(select(Feedback).order_by(Feedback.id.desc())).all()]
+
+
+# ---- PagBank: APENAS SANDBOX; todos os endpoints live desativados por código ----
+
+class PagBankCheckoutIn(BaseModel):
+    order_id: int = Field(gt=0)
+
+@app.get('/api/pagbank/status')
+def pagbank_status():
+    return sandbox_status()
+
+@app.get('/api/admin/pagbank-attempts')
+def pagbank_attempts(_admin:User=Depends(admin_user),db:Session=Depends(get_db)):
+    return [{
+        'order_id':a.order_id, 'checkout_id':a.checkout_id,
+        'status':a.status, 'environment':a.environment,
+        'created_at':a.created_at.isoformat(),
+    } for a in db.scalars(select(PagBankAttempt).order_by(PagBankAttempt.id.desc()).limit(100)).all()]
+
+@app.post('/api/pagbank/sandbox/checkout')
+async def pagbank_checkout(
+    payload: PagBankCheckoutIn, _admin: User=Depends(admin_user), db:Session=Depends(get_db)
+):
+    if not sandbox_status()['enabled']:
+        raise HTTPException(503,'Checkout de testes PagBank indisponível. Credenciais ausentes ou Sandbox desativado.')
+    order=db.get(Order,payload.order_id)
+    if not order:
+        raise HTTPException(404,'Pedido não encontrado')
+    if order.status=='cancelado' or order.payment_status!='pendente':
+        raise HTTPException(409,'Pedido não pode iniciar um checkout Sandbox')
+    if db.scalar(select(PagBankAttempt.id).where(PagBankAttempt.order_id==order.id)):
+        raise HTTPException(409,'Este pedido já possui checkout PagBank; concilie antes de tentar novamente')
+    try:
+        remote=await pagbank_request('POST','/checkouts',checkout_payload(order))
+        url=checkout_pay_url(remote)
+        attempt=PagBankAttempt(
+            order_id=order.id,checkout_id=remote['id'],environment='sandbox',status='pendente'
+        )
+        db.add(attempt)
+        db.commit()
+        return {'url':url,'checkout_id':attempt.checkout_id,'mode':'sandbox','real_charges_enabled':False}
+    except PagBankError as exc:
+        db.rollback()
+        raise HTTPException(502,str(exc)) from exc
+    except Exception:
+        db.rollback()
+        # Pode haver checkout criado remotamente antes de falha de persistência.
+        # Falha fechada: não confirmar nem repetir automaticamente.
+        raise HTTPException(502,'Falha de registro local. Verifique o PagBank antes de repetir') from None
+
+@app.post('/api/pagbank/sandbox/webhook')
+async def pagbank_webhook(request:Request,db:Session=Depends(get_db)):
+    if not sandbox_status()['enabled']:
+        raise HTTPException(503,'Webhook PagBank Sandbox não habilitado')
+    raw=await request.body()
+    if len(raw)>256_000:
+        raise HTTPException(413,'Notificação excede o limite')
+    signed=request.headers.get('x-payload-signature')
+    public_key=os.getenv('PAGBANK_SANDBOX_WEBHOOK_PUBLIC_KEY')
+    if not verify_webhook_signature(raw,signed,public_key):
+        raise HTTPException(401,'Assinatura PagBank inválida')
+    try:
+        event=json.loads(raw)
+    except (ValueError,UnicodeDecodeError):
+        raise HTTPException(400,'Corpo JSON inválido')
+    event_id=str(event.get('id',''))
+    if not re.fullmatch(r'(?:CHEC|ORDE)_[A-Za-z0-9-]{5,100}',event_id):
+        return {'received':True,'processed':False}
+    try:
+        if event_id.startswith('CHEC_'):
+            checkout=await pagbank_request('GET','/checkouts/'+event_id)
+            attempt=db.scalar(select(PagBankAttempt).where(PagBankAttempt.checkout_id==event_id))
+            if not attempt:
+                return {'received':True,'processed':False}
+            related=checkout.get('orders') if isinstance(checkout.get('orders'),list) else []
+            remote_ids=[v if isinstance(v,str) else v.get('id') for v in related if isinstance(v,(str,dict))]
+            remote_ids=[x for x in remote_ids if isinstance(x,str) and re.fullmatch(r'ORDE_[A-Za-z0-9-]{5,100}',x)]
+            if checkout.get('status')=='EXPIRED' and not remote_ids and attempt.status=='pendente':
+                attempt.status='expirado'
+                db.commit()
+                # O estoque não é liberado automaticamente: revisão de pedidos tardios necessária.
+                return {'received':True,'processed':True}
+            if len(remote_ids)!=1:
+                return {'received':True,'processed':False}
+            remote_id=remote_ids[0]
+        else:
+            remote_id=event_id
+            attempt=None
+        remote=await pagbank_request('GET','/orders/'+remote_id)
+        ref=str(remote.get('reference_id',''))
+        if not re.fullmatch(r'DO-\d{1,12}',ref):
+            return {'received':True,'processed':False}
+        order_id=int(ref[3:])
+        if attempt is None:
+            attempt=db.scalar(select(PagBankAttempt).where(PagBankAttempt.order_id==order_id))
+        if not attempt or attempt.order_id!=order_id or attempt.environment!='sandbox':
+            return {'received':True,'processed':False}
+        # Vincular transação ao checkout original; não aceitar uma ordem alheia
+        # apenas por reutilizar a referência do pedido.
+        checkout=await pagbank_request('GET','/checkouts/'+attempt.checkout_id)
+        listed=checkout.get('orders') if isinstance(checkout.get('orders'),list) else []
+        related_ids=[x if isinstance(x,str) else x.get('id') for x in listed if isinstance(x,(str,dict))]
+        if remote_id not in related_ids:
+            return {'received':True,'processed':False}
+        order=db.get(Order,order_id)
+        if not order or order.status=='cancelado' or not confirmed_payment(remote,order):
+            return {'received':True,'processed':False}
+        if order.payment_status!='pago':
+            order.payment_status='pago'
+            attempt.status='pago'
+            attempt.pagbank_order_id=remote_id
+            db.commit()
+        return {'received':True,'processed':True}
+    except PagBankError as exc:
+        raise HTTPException(502,str(exc)) from exc
+
 
 app.mount('/static', StaticFiles(directory=PUBLIC), name='static')
 
