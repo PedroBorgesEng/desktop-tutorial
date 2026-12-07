@@ -1,5 +1,6 @@
-# Staging em paralelo; a loja Base44 não é alterada.
-# Banco gratuito Render expira em 30 dias — upgrade/backup antes de dados reais.
+# Staging gratuito em paralelo: Render Web Free + Neon Postgres Free.
+# O banco Neon é externo e sua URL só é configurada no painel Render.
+# A loja Base44 permanece ativa; não habilitar pagamentos reais.
 services:
   - type: web
     name: doce-oficio-staging
@@ -14,9 +15,7 @@ services:
       - key: PYTHON_VERSION
         value: 3.12.8
       - key: DATABASE_URL
-        fromDatabase:
-          name: doce-oficio-postgres-staging
-          property: connectionString
+        sync: false
       - key: APP_ENV
         value: staging
       - key: REQUIRE_POSTGRES
@@ -33,8 +32,3 @@ services:
         value: "false"
       - key: PAGBANK_LIVE_ENABLED
         value: "false"
-databases:
-  - name: doce-oficio-postgres-staging
-    plan: free
-    databaseName: doce_oficio
-    user: doce_oficio_app

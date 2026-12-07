@@ -13,7 +13,7 @@ Projeto integrador em Engenharia de Software, com uma **loja virtual em Base44/T
 
 A implantação independente está **configurada no código**, mas o novo serviço não foi provisionado: precisa conectar a conta Render ao repositório e aprovar o Blueprint `render.yaml`.
 
-- [Configuração Render e PostgreSQL](render.yaml)
+- [Configuração Render gratuito + Neon PostgreSQL gratuito](render.yaml)
 - [Passo a passo completo e plano de corte](projetos/doce-oficio/docs/MIGRACAO_RENDER_GITHUB.md)
 - [Testes automatizados do staging](.github/workflows/doce-oficio-ci.yml)
 - [Aplicação autônoma FastAPI](projetos/doce-oficio/app)

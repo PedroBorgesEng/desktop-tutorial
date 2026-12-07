@@ -4,11 +4,24 @@
 **Etapa:** implementação de infraestrutura e staging independente.  
 **A loja Base44 continua online; sem corte de tráfego e sem cobranças reais.**
 
+## Hospedagem 100% gratuita para staging — Render + Neon (07/12/2026)
+
+**Esta é a configuração atual de `render.yaml`**: um serviço web **Render Free** e banco **PostgreSQL Neon Free** separado. Não cria mais o banco Postgres gratuito do Render, que expira após 30 dias.
+
+- Render hospeda a API FastAPI, a interface, o carrinho e o painel administrativo no mesmo serviço. Por limitação do plano Free, hiberna após 15 minutos sem acessos; a primeira visita pode demorar.
+- Neon fornece PostgreSQL externo com plano Free (limites de uso/armazenamento). O banco não depende do disco temporário do Render. Leia os limites do plano antes de inserir qualquer dado real.
+- É necessário criar/autorizar **uma conta no Neon** e **uma conta no Render**, conectar a conta Render ao GitHub e informar no painel Render três segredos: `DATABASE_URL` do Neon (de preferência com `sslmode=require`), `ADMIN_EMAIL` e `ADMIN_PASSWORD`. **Nunca insira essas informações no GitHub ou nesta conversa**.
+- No Render, escolha **Blueprints → New Blueprint Instance**, selecione o repositório `PedroBorgesEng/desktop-tutorial`, branch `main`, leia o arquivo `render.yaml` e confirme os segredos privados.
+- Consulte a nova URL `https://doce-oficio-staging.onrender.com` **somente após criação**; esse é um formato de endereço provável, não é um site confirmado e pode não estar disponível. Use a URL exata exibida no painel do Render.
+- PagBank Sandbox começa desativado; pagamentos reais permanecem bloqueados no código. O Base44 continua publicado e não se deve trocar DNS ou migrar usuários antes de validar o novo ambiente.
+
+Referências oficiais: https://render.com/docs/free · https://render.com/docs/blueprint-spec · https://neon.com/pricing
+
 ## 1. Visão da nova arquitetura
 
 - **GitHub:** repositório público PedroBorgesEng/desktop-tutorial, pasta projetos/doce-oficio.
 - **Render:** um único web service executa FastAPI e serve o front-end HTML/CSS/JS. O painel administrativo permanece integrado à mesma aplicação; rotas administrativas exigem autenticação.
-- **PostgreSQL:** banco independente das entidades Base44 via SQLAlchemy + psycopg3. Instância criada pelo Blueprint.
+- **PostgreSQL:** banco externo **Neon Free**, criado separadamente e conectado por \`DATABASE_URL\` secreta no Render (SQLAlchemy + psycopg3); nenhum banco será provisionado pelo Blueprint.
 - **PagBank:** integração Sandbox isolada por flag explícita, acesso de checkout somente a administradores e verificação de webhook ECDSA. **PRODUÇÃO BLOQUEADA** por LIVE_RELEASE_APPROVED=False e nenhuma rota live.
 - **Base44:** versão original React/TanStack hospedada intacta até validação e decisão explícita.
 
@@ -30,21 +43,21 @@
 1. Entrar no [Render Dashboard](https://dashboard.render.com/).
 2. Conectar o GitHub com permissão para o repositório **PedroBorgesEng/desktop-tutorial**. A conexão depende do proprietário da conta.
 3. Selecionar **Blueprints → New Blueprint Instance** e escolher o repositório/branch main.
-4. O Render encontrará **render.yaml na raiz**. Revise os recursos antes de aprovar: web service free e PostgreSQL free.
-5. Definir **ADMIN_EMAIL** e **ADMIN_PASSWORD** novos e fortes na tela de Secrets do Render. Nunca enviá-los ao chat e nunca gravá-los no GitHub.
+4. O Render encontrará **render.yaml na raiz**. Revise antes de aprovar: haverá **apenas o web service gratuito**. O banco Neon deve ser criado separadamente.
+5. Criar um banco **Neon Free** e definir no Render **DATABASE_URL** (conexão PostgreSQL com TLS), **ADMIN_EMAIL** e **ADMIN_PASSWORD** novos e fortes. Nunca enviá-los ao chat e nunca gravá-los no GitHub.
 6. Criar o Blueprint. Quando estiver pronto, conferir \`/api/health\`, \`/api/products\` e a interface web.
 7. Entrar pela interface com o administrador configurado; testar CRUD de produtos, pedidos e controle de acesso.
 8. A nova aplicação deve ser validada em **uma URL de staging** independente. **Não** mudar o domínio principal nem excluir o Base44 ainda.
 
-### Banco gratuito não é definitivo
+### Limites dos planos gratuitos
 
-O **Postgres gratuito do Render expira após 30 dias**. Use apenas para teste sem dados pessoais reais. Antes da operação definitiva, migrar para PostgreSQL persistente pago, por exemplo no Render, ou serviço independente compatível; verificar os custos e backups no painel do provedor. Render: https://render.com/docs/free
+O Postgres gratuito do Render expira após 30 dias, por isso **não faz mais parte do Blueprint**. O Neon Free oferece armazenamento persistente sujeito a limites de uso e recursos; não confundir plano gratuito com garantia de disponibilidade/backup de produção. O web service Render Free hiberna após 15 minutos sem tráfego e usa sistema de arquivos efêmero. Consulte os termos de ambos e evite dados reais de clientes antes da validação. Referências: https://render.com/docs/free e https://neon.com/pricing
 
 ### Configurações do Blueprint (valores reais nunca em repositório)
 
 | Nome | Uso | Estado inicial |
 |---|---|---|
-| DATABASE_URL | Conexão com Render Postgres | Conectada via fromDatabase |
+| DATABASE_URL | URL de conexão com Neon Postgres externo | Segredo privado (sync: false) configurado no Render |
 | REQUIRE_POSTGRES | Recusa SQLite no staging | true |
 | APP_ENV | Impede tokens de reset de senha na resposta | staging |
 | ADMIN_EMAIL / ADMIN_PASSWORD | Cria conta administradora inicial | Segredos do Render |
@@ -75,7 +88,7 @@ O token compartilhado anteriormente em conversa é considerado exposto. Criar **
 ## 5. Plano seguro de corte
 
 1. Publicar staging com banco isolado.
-2. Confirmar GitHub Actions **todos verdes**, inclusive PostgreSQL.
+2. Confirmar GitHub Actions **todos verdes**, inclusive PostgreSQL de teste no CI (esse banco temporário de CI não é o Neon de staging).
 3. Testar manualmente cadastro, login, criação/edição de produtos, compra simulada, pedidos, painel e acesso negado a não admin.
 4. Reconciliar produtos e dados **privados** somente por processo de importação fora do GitHub.
 5. Migrar imagens e recursos visuais remanescentes; eliminar dependências da biblioteca Base44.
