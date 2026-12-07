@@ -115,7 +115,7 @@ Rotas com dados privados exigem `Authorization: Bearer <token>`; as administrati
 
 ## Limites conhecidos
 
-Este MVP **não** implementa cobrança real, cálculo logístico por CEP, envio automático de e-mails, migrações formais, NF-e, hospedagem pública nem autenticação social. Antes de disponibilizar a clientes reais, configurar `APP_ENV=production`, `SEED_DEMO=0`, HTTPS, rate limiting, serviço de e-mail, proteção reforçada da sessão, banco gerenciado e auditoria de segurança. O sistema é um projeto acadêmico demonstrativo, não uma loja pronta para processamento de pagamentos.
+Este MVP **não** implementa cobrança real, cálculo logístico por CEP, envio automático de e-mails, migrações formais, NF-e, **hospedagem nova efetivamente provisionada** nem autenticação social. Uma implantação independente GitHub + Render + PostgreSQL está preparada em `render.yaml`, mas só ficará online após conectar e autorizar o serviço de hospedagem. A conta e os pedidos privados do Base44 não foram transferidos. Antes de disponibilizar a clientes reais, configurar `APP_ENV=production`, `SEED_DEMO=0`, HTTPS, rate limiting, serviço de e-mail, proteção reforçada da sessão, banco gerenciado e auditoria de segurança. O sistema é um projeto acadêmico demonstrativo, não uma loja pronta para processamento de pagamentos.
 
 ## Documentação da disciplina
 
@@ -132,3 +132,7 @@ Este MVP **não** implementa cobrança real, cálculo logístico por CEP, envio 
 ## Loja Doce Ofício — versão web publicada no Base44
 
 A versão do site ([acessar online](https://cupcake-gourmet-pite-ii-6e0cb87a.base44.app)) foi adicionada à pasta [`loja-web/`](./loja-web/). Seu front-end e back-end utilizam TanStack Start/JavaScript e as entidades Base44; a aplicação Python/FastAPI desta pasta continua sendo uma implementação alternativa e independente. Consulte [registro de sincronização](./docs/SINCRONIZACAO_BASE44.md) e [documentação da versão Base44 em PDF](https://base44.app/api/apps/6af46ee5dcb326846e0cb87a/files/mp/public/6af46ee5dcb326846e0cb87a/7b5f2e18c_Doce-Oficio-Documentacao-PITE-II.pdf).
+
+## Staging independente no Render
+
+A implantação alternativa (FastAPI, PostgreSQL, painel administrativo e checkout PagBank exclusivamente Sandbox) é configurada por `render.yaml` na raiz do repositório. O catálogo público de 8 produtos foi convertido em fixture, com **estoques de demonstração fictícios**. Consulte [docs/MIGRACAO_RENDER_GITHUB.md](docs/MIGRACAO_RENDER_GITHUB.md) para restrições, configuração e homologação. A versão React no Base44 continua online e não foi substituída.
