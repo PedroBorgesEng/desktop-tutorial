@@ -31,6 +31,52 @@ jobs:
       - run: python -m compileall -q app
       - name: Verificar trava real
         run: python -c "from app.pagbank import LIVE_RELEASE_APPROVED; assert LIVE_RELEASE_APPROVED is False"
+  postgres-smoke:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: doce_oficio
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d doce_oficio"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/doce_oficio
+      APP_ENV: staging
+      REQUIRE_POSTGRES: "true"
+      SEED_DEMO: "1"
+      SEED_SOURCE: base44
+      PAGBANK_SANDBOX_ENABLED: "false"
+    defaults:
+      run:
+        working-directory: projetos/doce-oficio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Testar criação de tabelas e catálogo em PostgreSQL
+        run: |
+          python - <<'PY'
+          from fastapi.testclient import TestClient
+          from app.main import app
+          with TestClient(app) as client:
+              health = client.get('/api/health')
+              assert health.status_code == 200, health.text
+              products = client.get('/api/products')
+              assert products.status_code == 200, products.text
+              assert len(products.json()) == 8
+              assert any(p['category'] == 'bolos' for p in products.json())
+              assert client.get('/api/pagbank/status').json()['production_enabled'] is False
+              print("PostgreSQL: tabelas, API, catálogo migrado e trava live OK")
+          PY
   frontend-tests:
     runs-on: ubuntu-latest
     defaults:
