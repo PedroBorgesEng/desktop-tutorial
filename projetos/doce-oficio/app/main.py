@@ -223,6 +223,11 @@ def change_order_status(order_id:int,payload:StatusIn,_admin:User=Depends(admin_
         )):
             raise HTTPException(409,'Conciliar checkout ou estorno no PagBank antes de cancelar')
         return order_view(cancel_order(db,o))
+    pendente_pagbank=db.scalar(select(PagBankAttempt.id).where(
+        PagBankAttempt.order_id==o.id, PagBankAttempt.status=='pendente'
+    ))
+    if pendente_pagbank and o.payment_status!='pago':
+        raise HTTPException(409,'Aguardando conciliação do PagBank Sandbox antes de avançar o pedido')
     transitions={'recebido':{'preparando'},'preparando':{'enviado'},'enviado':{'entregue'},'entregue':set()}
     if payload.status not in transitions.get(o.status,set()):
         raise HTTPException(409,'Transição de status não permitida')
@@ -265,8 +270,8 @@ async def pagbank_checkout(
     order=db.get(Order,payload.order_id)
     if not order:
         raise HTTPException(404,'Pedido não encontrado')
-    if order.status=='cancelado' or order.payment_status!='pendente':
-        raise HTTPException(409,'Pedido não pode iniciar um checkout Sandbox')
+    if order.status=='cancelado' or order.payment_status!='pendente' or order.payment_method not in ('PIX_SIMULADO','CARTAO_SIMULADO'):
+        raise HTTPException(409,'Pedido não elegível para checkout PagBank Sandbox')
     if db.scalar(select(PagBankAttempt.id).where(PagBankAttempt.order_id==order.id)):
         raise HTTPException(409,'Este pedido já possui checkout PagBank; concilie antes de tentar novamente')
     try:
@@ -346,6 +351,7 @@ async def pagbank_webhook(request:Request,db:Session=Depends(get_db)):
             return {'received':True,'processed':False}
         if order.payment_status!='pago':
             order.payment_status='pago'
+            order.payment_method='PAGBANK_SANDBOX'
             attempt.status='pago'
             attempt.pagbank_order_id=remote_id
             db.commit()

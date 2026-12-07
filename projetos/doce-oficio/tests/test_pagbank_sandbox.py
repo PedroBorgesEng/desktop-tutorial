@@ -65,3 +65,13 @@ def test_sandbox_checkout_blocked_without_credentials(client):
     assert client.get("/api/pagbank/status").json()["production_enabled"] is False
     result=client.post("/api/pagbank/sandbox/checkout",json={"order_id":1},headers={"Authorization":"Bearer "+token})
     assert result.status_code==503
+
+def test_sandbox_auth_and_signature_fail_closed(client,monkeypatch):
+    # Mesmo sem credenciais, acesso anônimo não chega à API financeira.
+    assert client.post("/api/pagbank/sandbox/checkout",json={"order_id":1}).status_code==401
+    # Mesmo configurado por engano, webhook sem assinatura não confirma pagamento.
+    monkeypatch.setenv("PAGBANK_SANDBOX_ENABLED","true")
+    monkeypatch.setenv("PAGBANK_SANDBOX_TOKEN","valor-ficticio")
+    monkeypatch.setenv("PAGBANK_SANDBOX_WEBHOOK_PUBLIC_KEY","chave-ficticia")
+    response=client.post("/api/pagbank/sandbox/webhook",content=b'{"id":"ORDE_123456789"}')
+    assert response.status_code==401
