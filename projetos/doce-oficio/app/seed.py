@@ -19,7 +19,15 @@ SAMPLES = [
 def seed_data():
     with SessionLocal() as db:
         if not db.scalar(select(Product.id).limit(1)):
-            db.add_all([Product(name=n,description=d,category=c,price_cents=p,stock=s,flavor=f,emoji=e,featured=t) for n,d,c,p,s,f,e,t in SAMPLES])
+            if os.getenv('SEED_SOURCE') == 'base44':
+                import json
+                from pathlib import Path
+                fixture = json.loads((Path(__file__).parent/'catalogo_base44_publico.json').read_text(encoding='utf-8'))
+                db.add_all([Product(**{
+                    key: row[key] for key in ('name','description','category','price_cents','stock','flavor','emoji','featured','active')
+                }) for row in fixture['products']])
+            else:
+                db.add_all([Product(name=n,description=d,category=c,price_cents=p,stock=s,flavor=f,emoji=e,featured=t) for n,d,c,p,s,f,e,t in SAMPLES])
         admin_email=os.getenv('ADMIN_EMAIL')
         admin_password=os.getenv('ADMIN_PASSWORD')
         if admin_email and admin_password and len(admin_password)>=8:

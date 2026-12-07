@@ -34,7 +34,14 @@ function imgMarkup(p,index){const tone=((p.id-1)%8+8)%8;return `<div class="prod
 function renderProducts(){const grid=$('#productGrid');let arr=state.products.filter(p=>(!state.category||p.category===state.category)&&(!state.query||`${p.name} ${p.description}`.toLowerCase().includes(state.query)));if(!arr.length){grid.innerHTML='<div class="empty-state">Nenhum sabor encontrado. Experimente outra busca! ✿</div>';return}
 grid.innerHTML=arr.map((p,i)=>`<article class="product-card">${imgMarkup(p,i)}<div class="product-detail"><div class="product-category">${h(p.category)} · ${p.stock>0?'disponível':'esgotado'}</div><h3>${h(p.name)}</h3><p>${h(p.description)}</p><div class="product-bottom"><div class="price">${money(p.price_cents)} <small>/ un.</small></div><button class="add-button" data-add="${p.id}" type="button" title="Adicionar ${h(p.name)} ao carrinho" aria-label="Adicionar ${h(p.name)} ao carrinho" ${p.stock<=0?'disabled':''}>+</button></div></div></article>`).join('');
 }
-async function refreshProducts(){state.products=await api('/products');renderProducts();saveCart()}
+function renderCategoryFilters(){
+  const box=$('#categories');
+  if(!box)return;
+  const options=[['','Todos os produtos'],...Array.from(new Set(state.products.map(p=>p.category))).sort().map(c=>[c,c[0].toUpperCase()+c.slice(1)])];
+  box.innerHTML=options.map(([value,label])=>`<button class="chip ${state.category===value?'active':''}" data-category="${h(value)}" type="button">${h(label)}</button>`).join('');
+  if(!options.some(([value])=>value===state.category))state.category='';
+}
+async function refreshProducts(){state.products=await api('/products');renderCategoryFilters();renderProducts();saveCart()}
 function addCart(pid){const p=state.products.find(x=>x.id===pid);if(!p||!p.active)return;const next=(state.cart[pid]||0)+1;if(!validateQty(next,p.stock)){toast('Estoque ou limite máximo atingido.',true);return}state.cart[pid]=next;saveCart();toast(`${p.name} adicionado! ♡`)}
 function setQty(pid,delta){const p=state.products.find(x=>x.id===pid);const n=(state.cart[pid]||0)+delta;if(n<=0)delete state.cart[pid];else if(p&&validateQty(n,p.stock))state.cart[pid]=n;else return toast('Quantidade acima do estoque disponível.',true);saveCart();showCart()}
 function cartLines(){return Object.entries(state.cart).map(([id,quantity])=>({product:state.products.find(x=>x.id===Number(id)),quantity})).filter(x=>x.product&&x.quantity>0)}

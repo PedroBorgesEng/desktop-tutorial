@@ -1,0 +1,102 @@
+{
+  "source": "base44_public_catalog",
+  "stock_note": "Cada produto recebe quantidade FICTÍCIA de 10 unidades apenas no staging; revisar antes de qualquer uso real.",
+  "products": [
+    {
+      "name": "Cookie de Chocolate Belga",
+      "description": "Massa descansada 24h na geladeira, com pedaços grandes de chocolate belga meio amargo que derretem no forno.",
+      "category": "cookies",
+      "price_cents": 1200,
+      "stock": 10,
+      "stock_source": "fictitious_staging",
+      "flavor": "cookies",
+      "emoji": "🍪",
+      "featured": false,
+      "active": true
+    },
+    {
+      "name": "Cookie de Pistache",
+      "description": "Cookie de borda crocante e centro macio, com pistache tostado e picado, manteiga francesa e flor de sal finalizando.",
+      "category": "cookies",
+      "price_cents": 1200,
+      "stock": 10,
+      "stock_source": "fictitious_staging",
+      "flavor": "cookies",
+      "emoji": "🍪",
+      "featured": false,
+      "active": true
+    },
+    {
+      "name": "Caixa de Brigadeiros",
+      "description": "Nove brigadeiros gourmet enrolados à mão, em três acabamentos: cacau amargo, pistache tostado e café coado. Embalados em caixa kraft.",
+      "category": "doces",
+      "price_cents": 4200,
+      "stock": 10,
+      "stock_source": "fictitious_staging",
+      "flavor": "doces",
+      "emoji": "🍬",
+      "featured": false,
+      "active": true
+    },
+    {
+      "name": "Brownie de Cacau 70%",
+      "description": "Casquinha rachada por cima e interior úmido por dentro. Feito só com cacau 70%, manteiga, ovos e açúcar mascavo.",
+      "category": "doces",
+      "price_cents": 1400,
+      "stock": 10,
+      "stock_source": "fictitious_staging",
+      "flavor": "doces",
+      "emoji": "🍬",
+      "featured": false,
+      "active": true
+    },
+    {
+      "name": "Cheesecake de Frutas Vermelhas",
+      "description": "Base de biscoito amanteigado, creme de cream cheese leve e compota de frutas vermelhas cozida com um toque de limão. Descansa 12h antes de ir para a caixa.",
+      "category": "tortas",
+      "price_cents": 11200,
+      "stock": 10,
+      "stock_source": "fictitious_staging",
+      "flavor": "tortas",
+      "emoji": "🥧",
+      "featured": false,
+      "active": true
+    },
+    {
+      "name": "Torta de Limão Siciliano",
+      "description": "Massa sablée crocante, creme azedinho de limão siciliano e merengue maçaricado na hora da retirada para manter a textura.",
+      "category": "tortas",
+      "price_cents": 9600,
+      "stock": 10,
+      "stock_source": "fictitious_staging",
+      "flavor": "tortas",
+      "emoji": "🥧",
+      "featured": true,
+      "active": true
+    },
+    {
+      "name": "Bolo de Cenoura com Ganache",
+      "description": "Cenouras assadas e amassadas à mão, canela, noz-moscada e uma ganache de chocolate meio amargo por cima. O clássico da casa, feito no dia.",
+      "category": "bolos",
+      "price_cents": 9600,
+      "stock": 10,
+      "stock_source": "fictitious_staging",
+      "flavor": "bolos",
+      "emoji": "🍰",
+      "featured": false,
+      "active": true
+    },
+    {
+      "name": "Bolo de Chocolate Intenso",
+      "description": "Três camadas de massa úmida de cacau 70% com ganache meio amargo batida com manteiga e uma pitada de flor de sal por cima. Assado no dia da entrega, sem conservantes.",
+      "category": "bolos",
+      "price_cents": 11800,
+      "stock": 10,
+      "stock_source": "fictitious_staging",
+      "flavor": "bolos",
+      "emoji": "🍰",
+      "featured": true,
+      "active": true
+    }
+  ]
+}
