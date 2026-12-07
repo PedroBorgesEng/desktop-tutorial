@@ -127,3 +127,14 @@ def test_feedback_for_five_external_testers_can_be_collected(client):
     assert client.post('/api/feedback',json={**payload,'description':'x'}).status_code==422
     adm=admin(client)
     assert len(client.get('/api/admin/feedback',headers=adm).json())==1
+
+
+def test_registration_rejects_whitespace_name_and_normalizes_email(client):
+    assert client.post('/api/auth/register',json={'name':'   ','email':'invalid-name@example.test','password':'SenhaTeste123!'}).status_code==422
+    r=client.post('/api/auth/register',json={'name':' Cliente Teste ','email':' CLIENTE-NOVO@EXAMPLE.TEST ','password':'SenhaTeste123!'})
+    assert r.status_code==201,r.text
+    assert r.json()['name']=='Cliente Teste'
+    assert r.json()['email']=='cliente-novo@example.test'
+    login=client.post('/api/auth/login',json={'email':'cliente-novo@example.test','password':'SenhaTeste123!'})
+    assert login.status_code==200
+    assert client.get('/api/auth/me',headers={'Authorization':'Bearer '+login.json()['access_token']}).json()['name']=='Cliente Teste'

@@ -7,6 +7,10 @@ class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=90)
     email: str = Field(min_length=5, max_length=160)
     password: str = Field(min_length=8, max_length=128)
+    @field_validator('name', mode='before')
+    @classmethod
+    def trim_name(cls, v):
+        return v.strip() if isinstance(v, str) else v
     @field_validator('email')
     @classmethod
     def email_valid(cls, v):

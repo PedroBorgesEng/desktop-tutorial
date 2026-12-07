@@ -1,4 +1,4 @@
-import { money, cartCount, cartSubtotal, deliveryPrice, safeText as h, validateQty, ATTENDANCE_FEATURE, attendanceSummary } from '/static/logic.mjs';
+import { money, cartCount, cartSubtotal, deliveryPrice, safeText as h, validateQty, ATTENDANCE_FEATURE, attendanceSummary, authenticateAccount } from '/static/logic.mjs?v=20261207-auth2';
 
 import { photoFor } from '/static/photos.mjs';
 
@@ -30,7 +30,24 @@ function modal(title,html){activeModal=title;$('#modalTitle').textContent=title;
 function closeModal(){activeModal=null;$('#overlay').hidden=true;document.body.style.overflow=''}
 const field=(label,name,type='text',value='',extra='required')=>`<div class="field"><label for="f_${h(name)}">${h(label)}</label><input id="f_${h(name)}" name="${h(name)}" type="${type}" value="${h(value)}" ${extra} /></div>`;
 const getFields=form=>Object.fromEntries(new FormData(form).entries());
-const onForm=fn=>$('#modalContent form').addEventListener('submit',async e=>{e.preventDefault();let btn=e.target.querySelector('button[type=submit]');btn.disabled=true;try{await fn(getFields(e.target))}catch(err){fail(err)}finally{btn.disabled=false}});
+// O formulário nunca deve navegar ou recarregar a página ao ser enviado.
+const formHandlers=new WeakMap();
+let pendingForms=0;
+const onForm=fn=>{const form=$('#modalContent form');if(form)formHandlers.set(form,fn)};
+$('#modalContent').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const form=e.target;
+  const handler=formHandlers.get(form);
+  if(!handler||form.dataset.submitting==='1')return;
+  const btn=form.querySelector('button[type=submit]');
+  const error=form.querySelector('[data-form-error]');
+  const values=getFields(form);
+  if(error){error.hidden=true;error.textContent='';}
+  form.dataset.submitting='1';pendingForms++;if(btn)btn.disabled=true;
+  try{await handler(values)}
+  catch(err){if(error&&form.isConnected){error.textContent=err.message||'Não foi possível concluir. Tente novamente.';error.hidden=false;error.focus();}else fail(err)}
+  finally{pendingForms--;delete form.dataset.submitting;if(btn)btn.disabled=false;}
+},true);
 function setHeader(){const a=$('#accountLabel');a.textContent=state.user?state.user.name.split(' ')[0]:'Entrar'}
 function photoMarkup(p, cls='product-photo'){
   const photo=photoFor(p.name);
@@ -68,12 +85,34 @@ function setQty(pid,delta){const p=state.products.find(x=>x.id===pid);const n=(s
 function cartLines(){return Object.entries(state.cart).map(([id,quantity])=>({product:state.products.find(x=>x.id===Number(id)),quantity})).filter(x=>x.product&&x.quantity>0)}
 function showCart(){const lines=cartLines();if(!lines.length){modal('Seu carrinho','<div class="empty-cart"><span>🧁</span><h3>Seu carrinho está vazio</h3><p>O próximo sabor favorito está te esperando!</p><button class="form-button" id="continueShopping">Conhecer sabores</button></div>');$('#continueShopping').onclick=()=>{closeModal();location.hash='#sabores'};return}
 const subtotal=cartSubtotal(state.cart,state.products);const delivery=deliveryPrice(subtotal);modal('Seu carrinho',`<p class="note">Revise as delícias escolhidas antes de continuar.</p>${lines.map(({product:p,quantity})=>`<div class="cart-line"><div class="cart-thumb">${photoMarkup(p,'cart-photo')}</div><div class="cart-body"><strong>${h(p.name)}</strong><small>${money(p.price_cents)} · ${h(p.category)}</small></div><div class="qty-tools"><button type="button" data-qty="${p.id}" data-delta="-1" aria-label="Remover uma unidade">−</button><strong>${quantity}</strong><button type="button" data-qty="${p.id}" data-delta="1" aria-label="Adicionar uma unidade">+</button></div></div>`).join('')}<div class="sum-line"><span>Subtotal</span><strong>${money(subtotal)}</strong></div><div class="sum-line"><span>Entrega</span><strong>${delivery?'A partir de '+money(delivery):'Grátis ♡'}</strong></div><div class="sum-line total"><span>Total estimado</span><strong>${money(subtotal+delivery)}</strong></div><button class="form-button" id="checkoutBtn">Finalizar pedido ↗</button><p class="note center">Pagamento de demonstração. Nenhuma cobrança real.</p>`);$('#checkoutBtn').onclick=()=>beginCheckout()}
-function showAuth(mode='login',after=null){const register=mode==='register';const recover=mode==='forgot';modal(recover?'Recuperar senha':register?'Criar minha conta':'Bem-vindo de volta',`<p class="note">${recover?'Informe seu e-mail para solicitar recuperação da senha.':register?'Crie sua conta e comece a encomendar.':'Entre para salvar endereços e acompanhar pedidos.'}</p><form id="authForm">${register?field('Seu nome','name'):''}${field('E-mail','email','email')}${recover?'':register?field('Senha (mín. 8 caracteres)','password','password','', 'required minlength="8"'):field('Senha','password','password')}<button type="submit" class="form-button">${recover?'Solicitar recuperação':register?'Criar conta':'Entrar na conta'}</button></form><div class="divider-text">${recover?'Lembrou sua senha?':register?'Já tem conta?':'Ainda não tem conta?'}</div><div class="center"><button id="switchAuth" class="subtle-link" type="button">${recover?'Voltar para login':register?'Entrar':'Criar uma conta'}</button>${!recover&&!register?'<div><button class="subtle-link" id="forgotBtn" type="button">Esqueci minha senha</button></div>':''}</div>`);
-$('#switchAuth').onclick=()=>showAuth(recover?'login':register?'login':'register',after);
-if($('#forgotBtn'))$('#forgotBtn').onclick=()=>showAuth('forgot',after);
-onForm(async values=>{if(recover){const r=await post('/auth/forgot-password',values);if(r.demo_reset_token){showReset(r.demo_reset_token)}else{toast(r.message);showAuth('login',after)}return}
-if(register){await post('/auth/register',values);toast('Conta criada! Faça login para continuar.');showAuth('login',after);return}
-const result=await post('/auth/login',values);state.user=result.user;state.token=result.access_token;sessionStorage.setItem('cupcake_auth',state.token);setHeader();toast(`Olá, ${state.user.name.split(' ')[0]}!`);closeModal();if(after)await after();else showAccount()})}
+function showAuth(mode='login',after=null,initialEmail='',notice=''){
+  const register=mode==='register',recover=mode==='forgot';
+  modal(recover?'Recuperar senha':register?'Criar minha conta':'Bem-vindo de volta',`
+    <p class="note">${recover?'Informe seu e-mail para solicitar recuperação da senha.':register?'Crie sua conta e comece a encomendar.':'Entre para salvar endereços e acompanhar pedidos.'}</p>
+    ${notice?`<p class="alert" role="status">${h(notice)}</p>`:''}
+    <form id="authForm" method="post" action="/api/auth/${recover?'forgot-password':register?'register':'login'}">
+      ${register?field('Seu nome','name','text','','required minlength="2" maxlength="90" autocomplete="name"'):''}
+      ${field('E-mail','email','email',initialEmail,'required maxlength="160" autocomplete="email"')}
+      ${recover?'':register?field('Senha (mín. 8 caracteres)','password','password','','required minlength="8" maxlength="128" autocomplete="new-password"'):field('Senha','password','password','','required maxlength="128" autocomplete="current-password"')}
+      <p class="form-error" data-form-error role="alert" tabindex="-1" hidden></p>
+      <button type="submit" class="form-button">${recover?'Solicitar recuperação':register?'Criar conta':'Entrar na conta'}</button>
+    </form>
+    <div class="divider-text">${recover?'Lembrou sua senha?':register?'Já tem conta?':'Ainda não tem conta?'}</div>
+    <div class="center"><button id="switchAuth" class="subtle-link" type="button">${recover?'Voltar para login':register?'Entrar':'Criar uma conta'}</button>${!recover&&!register?'<div><button class="subtle-link" id="forgotBtn" type="button">Esqueci minha senha</button></div>':''}</div>`);
+  $('#switchAuth').onclick=()=>{if(!pendingForms)showAuth(recover?'login':register?'login':'register',after,$('#f_email').value)};
+  if($('#forgotBtn'))$('#forgotBtn').onclick=()=>{if(!pendingForms)showAuth('forgot',after,$('#f_email').value)};
+  $('#authForm').querySelector('input')?.focus();
+  onForm(async values=>{
+    if(recover){const r=await post('/auth/forgot-password',values);if(r.demo_reset_token){showReset(r.demo_reset_token)}else{showAuth('login',after,values.email,r.message)}return}
+    const result=await authenticateAccount(register?'register':'login',values,post);
+    if(result.registered&&!result.session){showAuth('login',after,values.email,'Conta criada! Entre com sua senha para continuar.');return}
+    state.user=result.session.user;state.token=result.session.access_token;
+    try{sessionStorage.setItem('cupcake_auth',state.token)}catch{}
+    setHeader();toast(register?'Conta criada com sucesso!':`Olá, ${state.user.name.split(' ')[0]}!`);
+    // O diálogo permanece aberto e muda para Minha conta ou para a etapa do pedido.
+    if(after)await after();else showAccount();
+  });
+}
 function showReset(token){modal('Redefinir senha',`<div class="alert">Ambiente de demonstração: token gerado localmente. Produção requer integração de e-mail.</div><form>${field('Nova senha (mín. 8 caracteres)','new_password','password','', 'required minlength="8"')}<button type="submit" class="form-button">Alterar minha senha</button></form>`);onForm(async ({new_password})=>{await post('/auth/reset-password',{token,new_password});toast('Senha alterada. Faça seu login.');showAuth()})}
 function requireAuth(next){if(!state.user)return showAuth('login',next);return next()}
 function showAccount(){if(!state.user)return showAuth();modal('Minha conta',`<p>Olá, <strong>${h(state.user.name)}</strong>! ♡</p><p class="note">${h(state.user.email)}</p><button type="button" id="myOrdersBtn" class="form-button">Acompanhar meus pedidos</button><button type="button" id="addressesBtn" class="form-button">Meus endereços</button>${state.user.is_admin?'<button type="button" id="adminBtn" class="form-button">Painel administrativo</button>':''}<button type="button" id="logoutBtn" class="subtle-link">Sair da conta</button>`);$('#myOrdersBtn').onclick=showOrders;$('#addressesBtn').onclick=showAddresses;if($('#adminBtn'))$('#adminBtn').onclick=showAdmin;$('#logoutBtn').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{}state.token='';state.user=null;sessionStorage.removeItem('cupcake_auth');setHeader();closeModal();toast('Você saiu da conta.')};}
@@ -94,9 +133,9 @@ $('#modalContent').onclick=async e=>{const b=e.target.closest('button');if(!b)re
 function productForm(p){const isNew=!p;modal(isNew?'Novo cupcake':`Editar ${p.name}`,`<form><div class="form-grid">${field('Nome','name','text',p?.name||'')}${field('Categoria','category','text',p?.category||'Clássicos')}</div><div class="field"><label for="desc">Descrição</label><textarea id="desc" name="description" required>${h(p?.description||'')}</textarea></div><div class="form-grid">${field('Preço (R$)','price','number',p?(p.price_cents/100).toFixed(2):'12.90','required min="0.01" step="0.01"')}${field('Estoque','stock','number',p?.stock??10,'required min="0" step="1"')}</div><div class="form-grid">${field('Sabor','flavor','text',p?.flavor||'')}${field('Emoji','emoji','text',p?.emoji||'🧁')}</div><label class="field"><span>Ativo <input type="checkbox" name="active" ${p?.active!==false?'checked':''}/></span></label><label class="field"><span>Destaque <input type="checkbox" name="featured" ${p?.featured?'checked':''}/></span></label><button class="form-button" type="submit">${isNew?'Cadastrar produto':'Salvar alterações'}</button></form>`);onForm(async v=>{const payload={name:v.name,description:v.description,category:v.category,price_cents:Math.round(Number(v.price.replace(',','.'))*100),stock:Number(v.stock),flavor:v.flavor,emoji:v.emoji,active:v.active==='on',featured:v.featured==='on'};if(isNew)await post('/admin/products',payload);else await patch(`/admin/products/${p.id}`,payload);await refreshProducts();toast('Produto salvo!');showAdmin('products')})}
 function showFeedback(){modal('Avalie o sistema',`<p class="note">Seu teste ajuda a melhorar este projeto acadêmico. Não envie dados pessoais sensíveis.</p><form>${field('Nome do avaliador','tester_name')}${field('Funcionalidade testada','feature')}<div class="field"><label>Resultado</label><select name="worked"><option value="yes">Funcionou como esperado</option><option value="no">Encontrei um problema</option></select></div><div class="field"><label for="feedbackDesc">Descrição / sugestões</label><textarea id="feedbackDesc" name="description" required minlength="5"></textarea></div><button class="form-button" type="submit">Enviar avaliação</button></form>`);onForm(async v=>{await post('/feedback',{...v,worked:v.worked==='yes'});toast('Avaliação registrada! Obrigado.');closeModal()})}
 
-$('#closeModal').onclick=closeModal;
-$('#overlay').addEventListener('click',e=>{if(e.target===$('#overlay'))closeModal()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#overlay').hidden)closeModal()});
+$('#closeModal').onclick=()=>{if(!pendingForms)closeModal()};
+$('#overlay').addEventListener('click',e=>{if(e.target===$('#overlay')&&!pendingForms)closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#overlay').hidden&&!pendingForms)closeModal()});
 $('#cartBtn').onclick=showCart;
 $('#accountBtn').onclick=()=>state.user?showAccount():showAuth();
 $('#footerOrdersBtn').onclick=()=>requireAuth(showOrders);
