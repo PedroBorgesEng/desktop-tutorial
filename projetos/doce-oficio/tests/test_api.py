@@ -2,7 +2,7 @@ from .conftest import auth,admin,address
 
 def test_health_frontend_and_openapi(client):
     assert client.get('/api/health').json()['ok']
-    assert 'Cupcake Gourmet' in client.get('/').text
+    assert 'Doce Ofício' in client.get('/').text
     assert client.get('/static/app.js').status_code==200
     assert client.get('/openapi.json').status_code==200
 

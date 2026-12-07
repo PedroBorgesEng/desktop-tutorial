@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func, delete, or_
 from .database import Base, engine, get_db
-from .models import User, SessionToken, PasswordReset, Product, Address, Order, Feedback
+from .models import User, SessionToken, PasswordReset, Product, Address, Order, Feedback, PagBankAttempt
 from .security import hash_password, verify_password, new_token, token_digest, expiry, is_expired
 from .schemas import RegisterIn, LoginIn, PasswordRequestIn, PasswordResetIn, AddressIn, ProductIn, ProductPatch, CheckoutIn, StatusIn, FeedbackIn
 from .services import make_order, cancel_order, DomainError
@@ -21,7 +21,7 @@ async def lifespan(_app):
         seed_data()
     yield
 
-app = FastAPI(title='Cupcake Gourmet API', version='1.0.0', description='Projeto Integrador Transdisciplinar II: Loja de cupcakes gourmet', lifespan=lifespan)
+app = FastAPI(title='Doce Ofício API', version='1.1.0', description='Projeto Integrador Transdisciplinar II: confeitaria artesanal e pagamentos de demonstração', lifespan=lifespan)
 PUBLIC = Path(__file__).resolve().parent / 'static'
 
 @app.exception_handler(DomainError)
@@ -67,7 +67,7 @@ def order_view(o: Order):
 
 @app.get('/api/health')
 def health():
-    return {'ok':True,'app':'Cupcake Gourmet API','version':'1.0.0'}
+    return {'ok':True,'app':'Doce Ofício API','version':'1.1.0'}
 
 @app.post('/api/auth/register',status_code=201)
 def register(payload: RegisterIn,db:Session=Depends(get_db)):

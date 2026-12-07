@@ -92,3 +92,14 @@ class Feedback(Base):
     worked: Mapped[bool] = mapped_column(Boolean, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class PagBankAttempt(Base):
+    """Checkout sandbox isolado de pedidos simulados, sem migração de colunas legadas."""
+    __tablename__ = 'pagbank_attempts'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'), unique=True, nullable=False, index=True)
+    checkout_id: Mapped[str] = mapped_column(String(110), unique=True, nullable=False)
+    pagbank_order_id: Mapped[str | None] = mapped_column(String(110), unique=True, nullable=True)
+    environment: Mapped[str] = mapped_column(String(20), nullable=False, default='sandbox')
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default='pendente')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

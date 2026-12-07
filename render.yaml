@@ -1,0 +1,38 @@
+# Staging em paralelo; a loja Base44 não é alterada.
+# Banco gratuito Render expira em 30 dias — upgrade/backup antes de dados reais.
+services:
+  - type: web
+    name: doce-oficio-staging
+    runtime: python
+    plan: free
+    rootDir: projetos/doce-oficio
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DATABASE_URL
+        fromDatabase:
+          name: doce-oficio-postgres-staging
+          property: connectionString
+      - key: APP_ENV
+        value: staging
+      - key: REQUIRE_POSTGRES
+        value: "true"
+      - key: SEED_DEMO
+        value: "1"
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: PAGBANK_SANDBOX_ENABLED
+        value: "false"
+      - key: PAGBANK_LIVE_ENABLED
+        value: "false"
+databases:
+  - name: doce-oficio-postgres-staging
+    plan: free
+    databaseName: doce_oficio
+    user: doce_oficio_app
